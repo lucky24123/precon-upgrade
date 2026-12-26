@@ -276,6 +276,7 @@ export async function POST(req: Request) {
       const f = classificaCarta(c.card.name);
       if (f.comboDueCarte && !rules.combos) continue;
       if (f.negaTerre && !rules.landDenial) continue;
+      if (c.stat.synergy < 0 && !staples.has(normalize(c.card.name))) continue;
       if (f.turnoExtra && usati.extra >= rules.extraTurns) continue;
       if (f.cartaDecisiva && usati.gc >= rules.gameChangers) continue;
       if (f.manaVeloce && usati.fast >= rules.fastMana) continue;
