@@ -13,24 +13,30 @@ import {
   type Role,
 } from "../../../lib/cards";
 import { BRACKET_RULES, classificaCarta } from "../../../lib/bracketFilter";
+
 export const runtime = "nodejs";
 export const maxDuration = 60;
+
 const ua = {
   "Content-Type": "application/json",
   "User-Agent": "PreconUpgradeResearch/1.0 (Commander deck helper)",
 };
+
 const normalize = (s: any) =>
   String(s || "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .trim();
+
 const slug = (s: string) =>
   normalize(s)
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
+
 const headersRe =
   /^(commanders?|comandanti?|creatures?|creature|planeswalkers?|instants?|istantanei|sorceries|stregonerie|enchantments?|incantesimi|artifacts?|artefatti|lands?|terre|other spells|altre magie|sideboard|maybeboard)\s*:?[ ]*$/i;
+
 function parseDeck(text: string) {
   return text
     .split(/\r?\n/)
@@ -43,6 +49,7 @@ function parseDeck(text: string) {
       return [{ name, quantity: m ? Number(m[1]) : 1 }];
     });
 }
+
 async function collection(names: string[]) {
   const cards: any[] = [];
   const missing: any[] = [];
@@ -62,9 +69,11 @@ async function collection(names: string[]) {
   }
   return { cards, missing };
 }
+
 export async function POST(req: Request) {
   const out = (d: any, init?: ResponseInit) =>
     NextResponse.json(localize(d, req.headers.get("x-lang") === "en"), init);
+
   try {
     const {
       deck,
@@ -73,18 +82,22 @@ export async function POST(req: Request) {
       count = 5,
       bracket = 3,
     } = await req.json();
+
     if (!commander?.trim() || !deck?.trim())
       return out(
         { error: "Inserisci il comandante e la lista del precon." },
         { status: 400 },
       );
+
     const entries = parseDeck(deck);
     if (!entries.length)
       return out({ error: "Lista vuota o non riconosciuta." }, { status: 400 });
+
     const base = await collection([
       ...new Set(entries.map((x) => x.name)),
       commander.trim(),
     ]);
+
     const commanderCard =
       base.cards.find((c) => normalize(c.name) === normalize(commander)) ||
       base.cards.find(
@@ -92,6 +105,7 @@ export async function POST(req: Request) {
           c.type_line?.includes("Legendary Creature") &&
           normalize(c.name).includes(normalize(commander)),
       );
+
     if (!commanderCard)
       return out(
         {
@@ -99,6 +113,7 @@ export async function POST(req: Request) {
         },
         { status: 400 },
       );
+
     const deckCards = base.cards
       .filter((c) =>
         entries.some((e) => normalize(e.name) === normalize(c.name)),
@@ -109,11 +124,13 @@ export async function POST(req: Request) {
           entries.find((e) => normalize(e.name) === normalize(c.name))
             ?.quantity || 1,
       }));
+
     if (!deckCards.length)
       return out(
         { error: "Nessuna carta del mazzo riconosciuta da Scryfall." },
         { status: 400 },
       );
+
     let payload: any;
     try {
       payload = await commanderPage(commanderCard.name);
@@ -130,6 +147,7 @@ export async function POST(req: Request) {
         },
       );
     }
+
     const stats = edhrecStats(payload);
     if (!stats.size)
       return out(
@@ -139,6 +157,7 @@ export async function POST(req: Request) {
         },
         { status: 502 },
       );
+
     const deckSet = new Set(deckCards.map((c) => normalize(c.name)));
     const identity = commanderCard.color_identity || [];
 
@@ -151,6 +170,7 @@ export async function POST(req: Request) {
       100,
       Math.max(1, Math.floor(Number(count) || rules.swaps)),
     );
+
     const raw = String(budget ?? "").trim();
     const limit = raw
       ? Number(raw.replace(/€/g, "").replace(/\s/g, "").replace(",", "."))
@@ -168,8 +188,10 @@ export async function POST(req: Request) {
           normalize(c.name) !== normalize(commanderCard.name) &&
           !obbligati.includes(c),
       );
+
     const contaFlag = (flag: "cartaDecisiva" | "manaVeloce" | "turnoExtra") =>
       senzaComandante().filter((c) => classificaCarta(c.name)[flag]).length;
+
     const sfoltisci = (
       flag: "cartaDecisiva" | "manaVeloce" | "turnoExtra",
       limite: number,
@@ -187,6 +209,7 @@ export async function POST(req: Request) {
         obbligati.push(peggiore);
       }
     };
+
     sfoltisci("cartaDecisiva", rules.gameChangers);
     sfoltisci("manaVeloce", rules.fastMana);
     sfoltisci("turnoExtra", rules.extraTurns);
@@ -204,13 +227,16 @@ export async function POST(req: Request) {
       ].find((t) =>
         String(c?.card_faces?.[0]?.type_line || c?.type_line || "").includes(t),
       ) || "Other";
+
     const img = (c: any) =>
       c?.image_uris?.normal ||
       c?.card_faces?.find((f: any) => f.image_uris?.normal)?.image_uris
         ?.normal ||
       null;
+
     const staples = new Set<string>();
     let minStaple = 0;
+
     if (cap !== null && cap >= 15000) {
       const minEur = Math.max(5, Math.floor(cap / 100 / Math.max(1, max) / 4));
       minStaple = minEur * 100;
@@ -244,6 +270,7 @@ export async function POST(req: Request) {
         }
       } catch {}
     }
+
     const possible = [...stats.values()]
       .filter((s) => !deckSet.has(normalize(s.name)))
       .sort((a, b) => b.score - a.score)
@@ -253,16 +280,20 @@ export async function POST(req: Request) {
           ? Math.max(600, max * 12)
           : Math.max(180, max * 3),
       );
+
     const verified = await collection(possible.map((x) => x.name));
     const byName = new Map(verified.cards.map((c) => [normalize(c.name), c]));
     const cheap = await cheapestPrices(verified.cards.map((c) => c.name));
+
     const priceOf = (c: any) => {
       const v = cheap.get(normalize(c.name));
       const own = centsOf(c);
       return v !== undefined && (own === null || v < own) ? v : own;
     };
+
     type Cand = { card: any; stat: Stat; cents: number | null; role: Role };
     const cands: Cand[] = [];
+
     for (const stat of possible) {
       const card = byName.get(normalize(stat.name));
       if (
@@ -275,8 +306,9 @@ export async function POST(req: Request) {
         isBasic(card.name)
       )
         continue;
+
       const cents = priceOf(card);
-      if (cap !== null && cents === null) continue;
+
       if (staples.has(normalize(card.name)) && (cents ?? 0) < minStaple)
         continue;
       if (
@@ -297,6 +329,7 @@ export async function POST(req: Request) {
         );
         if (off || (identity.length <= 1 && /any color/i.test(t))) continue;
       }
+
       cands.push({ card, stat, cents, role: role(card) });
     }
 
@@ -368,12 +401,14 @@ export async function POST(req: Request) {
     const MARGIN = 0.08;
     const mv = (x: any) =>
       Number.isFinite(Number(x?.cmc)) ? Number(x.cmc) : 0;
+
     function pair(c: Cand, taken: Set<number>) {
       const ok = (x: any, i: number) =>
         !taken.has(i) && x.score + MARGIN <= c.stat.score;
       const pool = cuts
         .map((x, i) => ({ x, i }))
         .filter(({ x, i }) => ok(x, i));
+
       const sameRole = pool.filter(
         ({ x }) => x.role === c.role && (c.role !== "land" || true),
       );
@@ -386,12 +421,14 @@ export async function POST(req: Request) {
       const anySpell = pool.filter(
         ({ x }) => c.role !== "land" && x.role === "synergy" && x.score <= 0.05,
       );
+
       const mvA = mv(c.card);
       const weight = (x: any) =>
         x.score +
         (group(x.card) === group(c.card) ? 0 : 0.06) -
         0.06 * Math.max(0, mv(x.card) - mvA) +
         0.12 * Math.max(0, mvA - mv(x.card));
+
       const order = (l: typeof pool) =>
         l
           .filter(({ x }) => c.role === "land" || mvA <= mv(x.card) + 1)
@@ -401,13 +438,26 @@ export async function POST(req: Request) {
                 ? Number(isBasic(b.x.name)) - Number(isBasic(a.x.name))
                 : 0) || weight(a.x) - weight(b.x),
           )[0];
+
       const p =
         order(sameRole) ||
         order(sameType) ||
         (c.role !== "land" ? order(anySpell) : undefined);
-      return p ? { ...p, how: p.x.role === c.role ? "role" : "type" } : null;
+      if (p) return { ...p, how: p.x.role === c.role ? "role" : "type" };
+
+      const soft = cuts
+        .map((x, i) => ({ x, i }))
+        .filter(({ x, i }) => !taken.has(i) && x.score <= c.stat.score)
+        .filter(({ x }) => c.role === "land" || mvA <= mv(x.card) + 1)
+        .sort((a, b) => weight(a.x) - weight(b.x))[0];
+
+      return soft
+        ? { ...soft, how: soft.x.role === c.role ? "role" : "type" }
+        : null;
     }
+
     type Pick = { c: Cand; cutIndex: number; how: string };
+
     function build(list: Cand[]) {
       const taken = new Set<number>();
       const res: Pick[] = [];
@@ -419,15 +469,19 @@ export async function POST(req: Request) {
       }
       return res;
     }
+
     const cost = (l: Pick[]) => l.reduce((n, p) => n + (p.c.cents ?? 0), 0);
     const byScore = [...candsOk].sort((a, b) => b.stat.score - a.stat.score);
+
     let picks: Pick[] = [];
     let extra = 0;
+
     if (cap === null) {
       picks = build(byScore).slice(0, max);
     } else {
       const taken = new Set<number>();
       let spent = 0;
+
       for (const c of byScore) {
         if (picks.length >= max) break;
         if (spent + (c.cents ?? 0) > cap) continue;
@@ -437,7 +491,9 @@ export async function POST(req: Request) {
         picks.push({ c, cutIndex: p.i, how: p.how });
         spent += c.cents ?? 0;
       }
+
       const target = Math.floor(cap * 0.8);
+
       for (let guard = 0; guard < 200 && spent < target; guard++) {
         let best: { k: number; c: Cand; p: any; delta: number } | null = null;
         for (let k = 0; k < picks.length; k++) {
@@ -468,6 +524,7 @@ export async function POST(req: Request) {
         picks[best.k] = { c: best.c, cutIndex: best.p.i, how: best.p.how };
         spent += best.delta;
       }
+
       while (spent < target && picks.length < Math.min(30, rules.swaps)) {
         const taken2 = new Set(picks.map((x) => x.cutIndex));
         const next = byScore
@@ -488,8 +545,10 @@ export async function POST(req: Request) {
         extra++;
       }
     }
+
     const pc = (v: number | null) =>
       v === null ? "n/d" : `${Math.round(v * 100)}%`;
+
     const swaps = picks
       .sort((a, b) => b.c.stat.score - a.c.stat.score)
       .map(({ c, cutIndex, how }) => {
@@ -507,6 +566,7 @@ export async function POST(req: Request) {
         const reason = cut.obbligato
           ? `${base} ${cut.name} sfora i limiti del bracket ${bracketNum}, quindi va tolta comunque.`
           : base;
+
         const ma = mv(c.card),
           mc = mv(cut.card);
         const manaNote =
@@ -517,6 +577,7 @@ export async function POST(req: Request) {
               : ma === mc
                 ? `Stesso costo: ${ma} mana.`
                 : `Costa un po' di più: ${ma} mana invece di ${mc}.`;
+
         return {
           add: c.card.name,
           cut: cut.name,
@@ -531,10 +592,12 @@ export async function POST(req: Request) {
           reason,
         };
       });
+
     const spent = cost(picks);
     const commanderImage = img(commanderCard);
     const totalPriceEUR = spent / 100;
     const priceComplete = swaps.every((s) => s.priceEUR !== null);
+
     const selectionNotice = [
       obbligati.length
         ? `Per rispettare il bracket ${bracketNum} ho messo tra i tagli ${obbligati.length} carte che sforavano i limiti: ${obbligati.map((c) => c.name).join(", ")}.`
@@ -551,7 +614,9 @@ export async function POST(req: Request) {
     ]
       .filter(Boolean)
       .join(" ");
+
     const siteSlug = slug(commanderCard.name);
+
     return out({
       commander: commanderCard.name,
       bracket: {
@@ -560,7 +625,8 @@ export async function POST(req: Request) {
         budget: rules.budget === Infinity ? null : rules.budget,
         cambi: rules.swaps,
         regole: {
-          carteDecisive: rules.gameChangers === Infinity ? null : rules.gameChangers,
+          carteDecisive:
+            rules.gameChangers === Infinity ? null : rules.gameChangers,
           manaVeloce: rules.fastMana === Infinity ? null : rules.fastMana,
           turniExtra: rules.extraTurns === Infinity ? null : rules.extraTurns,
           combo: rules.combos,
@@ -573,13 +639,22 @@ export async function POST(req: Request) {
         turniExtra: `${usati.extra}/${rules.extraTurns === Infinity ? "∞" : rules.extraTurns}`,
       },
       tagliBracket: obbligati.map((c) => c.name),
-      cards: [...deckCards, ...(
-        deckCards.some(c => normalize(c.name) === normalize(commanderCard.name)) ? [] :
-        [{ ...commanderCard, quantity: 1 }]
-      )].map(c => ({
-        name: c.name, oracle_id: c.oracle_id, quantity: c.quantity,
+      cards: [
+        ...deckCards,
+        ...(deckCards.some(
+          (c) => normalize(c.name) === normalize(commanderCard.name),
+        )
+          ? []
+          : [{ ...commanderCard, quantity: 1 }]),
+      ].map((c) => ({
+        name: c.name,
+        oracle_id: c.oracle_id,
+        quantity: c.quantity,
         is_commander: normalize(c.name) === normalize(commanderCard.name),
-        price_cents: c.prices?.eur == null ? null : Math.round(Number(c.prices.eur) * 100),
+        price_cents:
+          c.prices?.eur == null
+            ? null
+            : Math.round(Number(c.prices.eur) * 100),
       })),
       input: { deck, commander, budget, count, bracket: bracketNum },
       deckCount: deckCards.length,
