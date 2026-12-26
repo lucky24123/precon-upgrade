@@ -222,4 +222,6 @@ const en: LegalContent = {
   ],
 };
 
-export
+export default function PrivacyPage() {
+  return <LegalPage it={it} en={en} />;
+}
