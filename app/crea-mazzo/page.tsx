@@ -15,7 +15,46 @@ type Card = {
   image: string | null;
   priceEUR: number | null;
 };
-type DeckResult = { commander: string; cards: Card[]; warnings: string[] };
+type DeckResult = {
+  commander: string;
+  cards: Card[];
+  warnings: string[];
+  bracketFinale?: {
+    numero: number;
+    carteDecisive: number;
+    manaVeloce: number;
+    turniExtra: number;
+  };
+};
+
+type Fascia = 2 | 3 | 4 | 5;
+
+const BRACKET_PRESET: Record<
+  Fascia,
+  { nome: string; budget: string; nota: string }
+> = {
+  2: {
+    nome: "Battlecruiser",
+    budget: "50",
+    nota: "Nessuna Carta Decisiva, nessun mana veloce. Mazzo da tavolo.",
+  },
+  3: {
+    nome: "Clash",
+    budget: "150",
+    nota: "Fino a 3 Carte Decisive, qualche mana veloce.",
+  },
+  4: {
+    nome: "High-Power",
+    budget: "400",
+    nota: "Carte Decisive senza limite, combo ammesse. Niente land denial.",
+  },
+  5: {
+    nome: "Unlimited",
+    budget: "",
+    nota: "Nessun limite: tutto ammesso, budget libero.",
+  },
+};
+
 const colors = [
   { code: "W" },
   { code: "U" },
@@ -23,6 +62,7 @@ const colors = [
   { code: "R" },
   { code: "G" },
 ];
+
 function Picture({ src, name }: { src: string | null; name: string }) {
   const { t } = useLang();
   const [failed, setFailed] = useState(false);
@@ -39,6 +79,7 @@ function Picture({ src, name }: { src: string | null; name: string }) {
     </a>
   );
 }
+
 function isResult(value: unknown): value is DeckResult {
   if (!value || typeof value !== "object") return false;
   const d = value as Partial<DeckResult>;
@@ -61,16 +102,23 @@ function isResult(value: unknown): value is DeckResult {
     )
   );
 }
+
 export default function CreateDeck() {
   const { t, lang } = useLang();
   const [selected, setSelected] = useState<string[]>([]);
   const [commander, setCommander] = useState("");
   const [budget, setBudget] = useState("");
+  const [bracket, setBracket] = useState<Fascia>(3);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [result, setResult] = useState<DeckResult | null>(null);
-  const [savedInput, setSavedInput] = useState<{ colors: string[]; budget: string }>({ colors: [], budget: "" });
+  const [savedInput, setSavedInput] = useState<{
+    colors: string[];
+    budget: string;
+    bracket: number;
+  }>({ colors: [], budget: "", bracket: 3 });
   const [copyMessage, setCopyMessage] = useState("");
+
   function toggle(color: string) {
     setSelected((current) =>
       current.includes(color)
@@ -79,6 +127,14 @@ export default function CreateDeck() {
     );
     setResult(null);
   }
+
+  function scegliBracket(n: Fascia) {
+    setBracket(n);
+    setResult(null);
+    if (BRACKET_PRESET[n].budget) setBudget(BRACKET_PRESET[n].budget);
+    else setBudget("");
+  }
+
   async function generate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage("");
@@ -101,6 +157,7 @@ export default function CreateDeck() {
             .filter((c) => selected.includes(c.code))
             .map((c) => c.code),
           budgetEUR: amount,
+          bracket,
         }),
       });
       if (response.status === 404 || response.status === 405)
@@ -126,7 +183,7 @@ export default function CreateDeck() {
           knownTotal > Math.floor(amount * 100))
       )
         throw new Error(t.budgetUnverified);
-      setSavedInput({ colors: selected, budget });
+      setSavedInput({ colors: selected, budget, bracket });
       setResult(data);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : t.unexpected);
@@ -134,6 +191,7 @@ export default function CreateDeck() {
       setBusy(false);
     }
   }
+
   async function copyDeck() {
     if (!result) return;
     try {
@@ -145,11 +203,13 @@ export default function CreateDeck() {
       setCopyMessage(t.copyFallback);
     }
   }
+
   const subtotal =
     result?.cards.reduce(
       (sum, c) => sum + Math.round((c.priceEUR ?? 0) * 100) * c.quantity,
       0,
     ) ?? 0;
+
   return (
     <main className="shell">
       <header>
@@ -167,10 +227,12 @@ export default function CreateDeck() {
           <InstagramLink />
         </div>
       </header>
+
       <section className="hero">
         <h1>{t.buildTitle}</h1>
         <p>{t.buildText}</p>
       </section>
+
       <section className="panel">
         <form onSubmit={generate}>
           <fieldset disabled={busy}>
@@ -193,6 +255,7 @@ export default function CreateDeck() {
             </div>
             <p className="fine">{t.colorlessHint}</p>
           </fieldset>
+
           <label htmlFor="commander">{t.commanderOfficial}</label>
           <input
             id="commander"
@@ -205,6 +268,34 @@ export default function CreateDeck() {
             }}
             placeholder={t.commanderOfficialPh}
           />
+
+          <div style={{ margin: "18px 0" }}>
+            <label>Fascia di potenza</label>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {([2, 3, 4, 5] as const).map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => scegliBracket(n)}
+                  style={{
+                    padding: "8px 14px",
+                    borderRadius: 8,
+                    cursor: "pointer",
+                    border: "1px solid #ccc",
+                    background: bracket === n ? "#111" : "#fff",
+                    color: bracket === n ? "#fff" : "#111",
+                  }}
+                >
+                  {n} · {BRACKET_PRESET[n].nome}
+                </button>
+              ))}
+            </div>
+            <p style={{ margin: "8px 0 0", fontSize: ".85rem", opacity: 0.8 }}>
+              {BRACKET_PRESET[bracket].nota}
+            </p>
+          </div>
+
           <label htmlFor="budget">{t.budgetTotal}</label>
           <input
             id="budget"
@@ -218,6 +309,7 @@ export default function CreateDeck() {
             placeholder={t.budgetTotalPh}
           />
           <p className="fine">{t.budgetHint}</p>
+
           <button disabled={busy || !commander.trim()} type="submit">
             {busy ? t.generating : t.generate}
           </button>
@@ -226,17 +318,35 @@ export default function CreateDeck() {
           {message}
         </p>
       </section>
+
       {result && (
         <section className="panel">
-          <SaveDeck key={JSON.stringify([result.commander, savedInput])} payload={{
-            title: result.commander, commander: result.commander, origin: "build",
-            budget_cents: savedInput.budget.trim() ? Math.round(Number(savedInput.budget.replace(",", ".")) * 100) : null,
-            cards: result.cards.map(c => ({
-              name: c.name, oracle_id: c.oracle_id, quantity: c.quantity, is_commander: c.is_commander,
-              price_cents: c.priceEUR === null ? null : Math.round(c.priceEUR * 100),
-            })),
-            result, input: savedInput,
-          }} />
+          <SaveDeck
+            key={JSON.stringify([result.commander, savedInput])}
+            payload={{
+              title: result.commander,
+              commander: result.commander,
+              origin: "build",
+              budget_cents: savedInput.budget.trim()
+                ? Math.round(
+                    Number(savedInput.budget.replace(",", ".")) * 100,
+                  )
+                : null,
+              cards: result.cards.map((c) => ({
+                name: c.name,
+                oracle_id: c.oracle_id,
+                quantity: c.quantity,
+                is_commander: c.is_commander,
+                price_cents:
+                  c.priceEUR === null
+                    ? null
+                    : Math.round(c.priceEUR * 100),
+              })),
+              result,
+              input: savedInput,
+            }}
+          />
+
           <h2>{result.commander}</h2>
           <p>
             {t.cards100} ·{" "}
@@ -245,6 +355,21 @@ export default function CreateDeck() {
               : t.estTotal}
             : {(subtotal / 100).toFixed(2)} €
           </p>
+
+          <p style={{ fontWeight: 600 }}>
+            Bracket richiesto: {savedInput.bracket}
+            {result.bracketFinale
+              ? ` · Bracket del mazzo: ${result.bracketFinale.numero}`
+              : ""}
+          </p>
+          {result.bracketFinale && (
+            <p style={{ fontSize: ".9rem", opacity: 0.85 }}>
+              Carte Decisive: {result.bracketFinale.carteDecisive} · Mana
+              veloce: {result.bracketFinale.manaVeloce} · Turni extra:{" "}
+              {result.bracketFinale.turniExtra}
+            </p>
+          )}
+
           {result.warnings.map((w, i) => (
             <p className="notice" key={i}>
               {w}
@@ -252,6 +377,7 @@ export default function CreateDeck() {
           ))}
           <button onClick={copyDeck}>{t.copyDeck}</button>
           <p role="status">{copyMessage}</p>
+
           <div
             style={{
               display: "grid",
@@ -274,6 +400,7 @@ export default function CreateDeck() {
               </article>
             ))}
           </div>
+
           <label htmlFor="decklist">{t.listToCopy}</label>
           <textarea
             id="decklist"
@@ -284,6 +411,7 @@ export default function CreateDeck() {
           />
         </section>
       )}
+
       <footer>
         {t.statsBy}{" "}
         <a href="https://edhrec.com" target="_blank" rel="noopener noreferrer">
