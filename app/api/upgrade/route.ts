@@ -556,6 +556,60 @@ export async function POST(req: Request) {
       }
     }
 
+    const calcolaBracket = (nomi: string[]) => {
+      let gc = 0,
+        fast = 0,
+        turni = 0,
+        combo = false,
+        nega = false;
+      for (const n of nomi) {
+        const f = classificaCarta(n);
+        if (f.cartaDecisiva) gc++;
+        if (f.manaVeloce) fast++;
+        if (f.turnoExtra) turni++;
+        if (f.comboDueCarte) combo = true;
+        if (f.negaTerre) nega = true;
+      }
+      const numero: 2 | 3 | 4 | 5 =
+        nega || gc > 3 || turni > 2
+          ? 5
+          : combo || gc === 3
+            ? 4
+            : gc > 0 || fast > 0
+              ? 3
+              : 2;
+      return { numero, gc, fast, turni, combo, nega };
+    };
+
+    const nomiMazzo = () => [
+      ...deckCards
+        .filter((c) => !picks.some((p) => cuts[p.cutIndex].name === c.name))
+        .map((c) => c.name),
+      ...picks.map((p) => p.c.card.name),
+    ];
+
+    let finale = calcolaBracket(nomiMazzo());
+
+    if (bracketNum === 5 && finale.numero < 5) {
+      const presenti = new Set(nomiMazzo().map((n) => normalize(n)));
+      const rinforzi = cands
+        .filter(
+          (c) =>
+            classificaCarta(c.card.name).cartaDecisiva &&
+            !presenti.has(normalize(c.card.name)),
+        )
+        .sort((a, b) => b.stat.score - a.stat.score);
+
+      for (const c of rinforzi) {
+        if (finale.gc > 3 || finale.nega || finale.turni > 2) break;
+        const taken = new Set(picks.map((p) => p.cutIndex));
+        const p = pair(c, taken);
+        if (!p) continue;
+        picks.push({ c, cutIndex: p.i, how: p.how });
+        finale = calcolaBracket(nomiMazzo());
+      }
+    }
+
     const pc = (v: number | null) =>
       v === null ? "n/d" : `${Math.round(v * 100)}%`;
 
@@ -607,34 +661,7 @@ export async function POST(req: Request) {
     const commanderImage = img(commanderCard);
     const totalPriceEUR = spent / 100;
     const priceComplete = swaps.every((s) => s.priceEUR !== null);
-
-    const nomiFinali = [
-      ...deckCards
-        .filter((c) => !picks.some((p) => cuts[p.cutIndex].name === c.name))
-        .map((c) => c.name),
-      ...picks.map((p) => p.c.card.name),
-    ];
-    let fgc = 0,
-      ffast = 0,
-      fextra = 0,
-      fcombo = false,
-      fnega = false;
-    for (const n of nomiFinali) {
-      const f = classificaCarta(n);
-      if (f.cartaDecisiva) fgc++;
-      if (f.manaVeloce) ffast++;
-      if (f.turnoExtra) fextra++;
-      if (f.comboDueCarte) fcombo = true;
-      if (f.negaTerre) fnega = true;
-    }
-    const bracketFinale: 2 | 3 | 4 | 5 =
-      fnega || fgc > 3 || fextra > 2
-        ? 5
-        : fcombo || fgc === 3
-          ? 4
-          : fgc > 0 || ffast > 0
-            ? 3
-            : 2;
+    const bracketFinale = finale.numero;
 
     const selectionNotice = [
       obbligati.length
@@ -643,14 +670,14 @@ export async function POST(req: Request) {
       extra > 0
         ? `Per usare il budget ho aggiunto ${extra} cambi oltre ai ${max} richiesti.`
         : "",
-      swaps.length < max
-        ? `Trovati ${swaps.length} cambi su ${max} richiesti nei limiti di budget, regole del bracket e dati disponibili.`
+      bracketNum === 5 && bracketFinale >= 5
+        ? `Bracket 5 raggiunto: il mazzo ora ha ${finale.gc} Carte Decisive${finale.nega ? " e land denial" : ""}.`
         : "",
       bracketNum === 5 && bracketFinale < 5
-        ? `Hai chiesto il Bracket 5, ma il mazzo dopo questi cambi resta Bracket ${bracketFinale}: per salire servono almeno 4 Carte Decisive, oppure land denial, oppure più di due turni extra.`
+        ? `Non sono riuscito a portare il mazzo al Bracket 5: con le carte disponibili per questo comandante arrivo a ${finale.gc} Carte Decisive, ne servono almeno 4.`
         : "",
-      bracketNum !== 5 && bracketFinale > bracketNum
-        ? `Attenzione: il mazzo dopo questi cambi risulta Bracket ${bracketFinale}, più alto di quello richiesto.`
+      swaps.length < max
+        ? `Trovati ${swaps.length} cambi su ${max} richiesti nei limiti di budget, regole del bracket e dati disponibili.`
         : "",
       cap !== null && spent < cap * 0.8
         ? `Speso ${(spent / 100).toFixed(2)} € su ${(cap / 100).toFixed(2)} €: per questo comandante non ci sono abbastanza carte utili più care che migliorino il mazzo.`
@@ -679,11 +706,11 @@ export async function POST(req: Request) {
       },
       bracketFinale: {
         numero: bracketFinale,
-        carteDecisive: fgc,
-        manaVeloce: ffast,
-        turniExtra: fextra,
-        combo: fcombo,
-        negaTerre: fnega,
+        carteDecisive: finale.gc,
+        manaVeloce: finale.fast,
+        turniExtra: finale.turni,
+        combo: finale.combo,
+        negaTerre: finale.nega,
       },
       contatori: {
         decisive: `${usati.gc}/${rules.gameChangers === Infinity ? "∞" : rules.gameChangers}`,
