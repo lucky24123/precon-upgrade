@@ -1,4 +1,5 @@
 "use client";
+import UpgradeBracket from "../components/UpgradeBracket";
 import Link from "next/link";
 import { useLang, LangSwitch } from "../lib/i18n";
 import AuthButton from "../components/AuthButton";
@@ -54,7 +55,7 @@ export default function Landing() {
 
           <CommanderCarousel />
 
-          <UpgradeSpotlight />
+           <UpgradeSpotlight />
         </div>
       </section>
 
@@ -78,14 +79,10 @@ export default function Landing() {
           <h2>{t.landF4t}</h2>
           <p>{t.landF4}</p>
         </Link>
+      </section>
 
-        <Link href="/contapunti" className="feature card-foil">
-          <h2>Contapunti Commander</h2>
-          <p>
-            Scrivi il comandante, apri il precon, tocca le carte e aggiungi
-            i segnalini +1/+1. Gestisci anche le vite e chi inizia.
-          </p>
-        </Link>
+      <section className="shell">
+        <UpgradeBracket precon={[]} consigliate={[]} />
       </section>
 
       <section className="shell land-account-wrap">
