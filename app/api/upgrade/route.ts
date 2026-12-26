@@ -161,6 +161,36 @@ export async function POST(req: Request) {
     let cap = limit === null ? null : Math.floor(limit * 100);
     if (cap === null && rules.budget !== Infinity) cap = rules.budget * 100;
 
+    const obbligati: any[] = [];
+    const senzaComandante = () =>
+      deckCards.filter(
+        (c) =>
+          normalize(c.name) !== normalize(commanderCard.name) &&
+          !obbligati.includes(c),
+      );
+    const contaFlag = (flag: "cartaDecisiva" | "manaVeloce" | "turnoExtra") =>
+      senzaComandante().filter((c) => classificaCarta(c.name)[flag]).length;
+    const sfoltisci = (
+      flag: "cartaDecisiva" | "manaVeloce" | "turnoExtra",
+      limite: number,
+    ) => {
+      if (!Number.isFinite(limite)) return;
+      while (contaFlag(flag) > limite) {
+        const peggiore = senzaComandante()
+          .filter((c) => classificaCarta(c.name)[flag])
+          .sort(
+            (a, b) =>
+              (stats.get(normalize(a.name))?.score ?? 0) -
+              (stats.get(normalize(b.name))?.score ?? 0),
+          )[0];
+        if (!peggiore) break;
+        obbligati.push(peggiore);
+      }
+    };
+    sfoltisci("cartaDecisiva", rules.gameChangers);
+    sfoltisci("manaVeloce", rules.fastMana);
+    sfoltisci("turnoExtra", rules.extraTurns);
+
     const group = (c: any) =>
       [
         "Land",
@@ -270,7 +300,15 @@ export async function POST(req: Request) {
       cands.push({ card, stat, cents, role: role(card) });
     }
 
-    const usati = { gc: 0, fast: 0, extra: 0 };
+    const iniziali = { gc: 0, fast: 0, extra: 0 };
+    for (const c of senzaComandante()) {
+      const f = classificaCarta(c.name);
+      if (f.cartaDecisiva) iniziali.gc++;
+      if (f.manaVeloce) iniziali.fast++;
+      if (f.turnoExtra) iniziali.extra++;
+    }
+    const usati = { ...iniziali };
+
     const candsOk: Cand[] = [];
     for (const c of cands) {
       const f = classificaCarta(c.card.name);
@@ -286,26 +324,47 @@ export async function POST(req: Request) {
       candsOk.push(c);
     }
 
-    const cuts = deckCards
-      .filter((c) => normalize(c.name) !== normalize(commanderCard.name))
-      .flatMap((c) =>
-        Array.from(
-          { length: isBasic(c.name) ? Math.min(c.quantity, 8) : 1 },
-          () => c,
-        ),
-      )
-      .map((c) => {
+    const cuts = [
+      ...obbligati.map((c) => {
         const st = stats.get(normalize(c.name));
         return {
           card: c,
           name: c.name,
-          score: st?.score ?? 0,
+          score: -1,
           synergy: st?.synergy ?? null,
           inclusion: st?.inclusion ?? null,
           role: role(c),
           known: !!st,
+          obbligato: true,
         };
-      });
+      }),
+      ...deckCards
+        .filter(
+          (c) =>
+            !obbligati.includes(c) &&
+            normalize(c.name) !== normalize(commanderCard.name),
+        )
+        .flatMap((c) =>
+          Array.from(
+            { length: isBasic(c.name) ? Math.min(c.quantity, 8) : 1 },
+            () => c,
+          ),
+        )
+        .map((c) => {
+          const st = stats.get(normalize(c.name));
+          return {
+            card: c,
+            name: c.name,
+            score: st?.score ?? 0,
+            synergy: st?.synergy ?? null,
+            inclusion: st?.inclusion ?? null,
+            role: role(c),
+            known: !!st,
+            obbligato: false,
+          };
+        }),
+    ];
+
     const MARGIN = 0.08;
     const mv = (x: any) =>
       Number.isFinite(Number(x?.cmc)) ? Number(x.cmc) : 0;
@@ -440,11 +499,14 @@ export async function POST(req: Request) {
           how === "role"
             ? `Stessa funzione (${r})`
             : `Stesso tipo di carta (${group(c.card)}), funzione: ${r}`;
-        const reason = staples.has(normalize(c.card.name))
+        const base = staples.has(normalize(c.card.name))
           ? `${why}: ${c.card.name} è tra le carte più giocate in Commander in generale (classifica EDHREC), adatta a un budget alto. ${cut.name} è giocata poco con questo comandante.`
           : cut.known
             ? `${why}: ${c.card.name} è giocata nel ${pc(c.stat.inclusion)} dei mazzi con questo comandante, ${cut.name} nel ${pc(cut.inclusion)}.`
             : `${why}: ${c.card.name} è giocata nel ${pc(c.stat.inclusion)} dei mazzi con questo comandante; ${cut.name} quasi mai.`;
+        const reason = cut.obbligato
+          ? `${base} ${cut.name} sfora i limiti del bracket ${bracketNum}, quindi va tolta comunque.`
+          : base;
         const ma = mv(c.card),
           mc = mv(cut.card);
         const manaNote =
@@ -474,6 +536,9 @@ export async function POST(req: Request) {
     const totalPriceEUR = spent / 100;
     const priceComplete = swaps.every((s) => s.priceEUR !== null);
     const selectionNotice = [
+      obbligati.length
+        ? `Per rispettare il bracket ${bracketNum} ho messo tra i tagli ${obbligati.length} carte che sforavano i limiti: ${obbligati.map((c) => c.name).join(", ")}.`
+        : "",
       extra > 0
         ? `Per usare il budget ho aggiunto ${extra} cambi oltre ai ${max} richiesti.`
         : "",
@@ -507,6 +572,7 @@ export async function POST(req: Request) {
         manaVeloce: `${usati.fast}/${rules.fastMana === Infinity ? "∞" : rules.fastMana}`,
         turniExtra: `${usati.extra}/${rules.extraTurns === Infinity ? "∞" : rules.extraTurns}`,
       },
+      tagliBracket: obbligati.map((c) => c.name),
       cards: [...deckCards, ...(
         deckCards.some(c => normalize(c.name) === normalize(commanderCard.name)) ? [] :
         [{ ...commanderCard, quantity: 1 }]
