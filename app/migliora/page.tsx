@@ -4,6 +4,7 @@ import AuthButton from "../../components/AuthButton";
 import InstagramLink from "../../components/InstagramLink";
 import SaveDeck, { type SavedCard } from "../../components/SaveDeck";
 import { useLang, LangSwitch } from "../../lib/i18n";
+import { classificaCarta } from "../../lib/bracketFilter";
 
 type Swap = {
   addImage: string | null;
@@ -18,9 +19,7 @@ type Swap = {
   manaNote?: string;
   reason: string;
 };
-
 type Link = { name: string; url: string };
-
 type BracketInfo = {
   numero: number;
   nome: string;
@@ -34,13 +33,11 @@ type BracketInfo = {
     negaTerre: boolean;
   };
 };
-
 type Contatori = {
   decisive: string;
   manaVeloce: string;
   turniExtra: string;
 };
-
 type Result = {
   cards: SavedCard[];
   input: {
@@ -65,16 +62,10 @@ type Result = {
   contatori?: Contatori;
 };
 
-type Precon = {
-  name: string;
-  set: string;
-  year: string;
-  commanders: string[];
-  list: string;
-};
+type Fascia = 2 | 3 | 4 | 5;
 
 const BRACKET_PRESET: Record<
-  2 | 3 | 4 | 5,
+  Fascia,
   { nome: string; cambi: number; budget: string }
 > = {
   2: { nome: "Battlecruiser", cambi: 10, budget: "30" },
@@ -87,6 +78,35 @@ const pct = (v: number) => `${v >= 0 ? "+" : ""}${Math.round(v * 100)}%`;
 
 const euro = (v: number | null | undefined) =>
   v && v > 0 ? `${v.toFixed(2)} €` : null;
+
+function nomiDaLista(list: string) {
+  return list
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^\d+\s*[xX]?\s*/, "").trim())
+    .filter(Boolean);
+}
+
+function stimaBracket(list: string): Fascia {
+  let gc = 0;
+  let fast = 0;
+  let extra = 0;
+  let combo = false;
+  let nega = false;
+
+  for (const nome of nomiDaLista(list)) {
+    const f = classificaCarta(nome);
+    if (f.cartaDecisiva) gc++;
+    if (f.manaVeloce) fast++;
+    if (f.turnoExtra) extra++;
+    if (f.comboDueCarte) combo = true;
+    if (f.negaTerre) nega = true;
+  }
+
+  if (nega || gc > 3 || extra > 2) return 5;
+  if (combo || gc === 3) return 4;
+  if (gc > 0 || fast > 0) return 3;
+  return 2;
+}
 
 function CardPicture({ src, name }: { src: string | null; name: string }) {
   const { t } = useLang();
@@ -114,6 +134,14 @@ function CardPicture({ src, name }: { src: string | null; name: string }) {
     </a>
   );
 }
+
+type Precon = {
+  name: string;
+  set: string;
+  year: string;
+  commanders: string[];
+  list: string;
+};
 
 function Riepilogo({ result }: { result: Result }) {
   const prezzo = euro(result.totalPriceEUR);
@@ -212,7 +240,8 @@ export default function Home() {
   const [deck, D] = useState("");
   const [budget, B] = useState("");
   const [count, N] = useState(5);
-  const [bracket, setBracket] = useState<2 | 3 | 4 | 5>(3);
+  const [bracket, setBracket] = useState<Fascia>(3);
+  const [rilevato, setRilevato] = useState<Fascia | null>(null);
   const [busy, U] = useState(false);
   const [msg, M] = useState("");
   const [result, R] = useState<Result | null>(null);
@@ -230,6 +259,16 @@ export default function Home() {
       .catch(() => {});
   }, []);
 
+  function applicaPrecon(list: string) {
+    auto.current = list;
+    D(list);
+    const f = stimaBracket(list);
+    setRilevato(f);
+    setBracket(f);
+    N(BRACKET_PRESET[f].cambi);
+    B(BRACKET_PRESET[f].budget);
+  }
+
   useEffect(() => {
     const q = commander.trim();
     if (q.length < 3) {
@@ -244,13 +283,9 @@ export default function Home() {
           P(list);
           K(0);
           if (list.length) {
-            D((cur) => {
-              if (!cur.trim() || cur === auto.current) {
-                auto.current = list[0].list;
-                return list[0].list;
-              }
-              return cur;
-            });
+            if (!deck.trim() || deck === auto.current) {
+              applicaPrecon(list[0].list);
+            }
           } else {
             D((cur) =>
               cur === auto.current && cur ? ((auto.current = ""), "") : cur,
@@ -260,21 +295,21 @@ export default function Home() {
         .catch(() => {});
     }, 400);
     return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [commander]);
 
   function usePrecon(i: number) {
     K(i);
-    const l = precons[i]?.list || "";
-    auto.current = l;
-    D(l);
+    applicaPrecon(precons[i]?.list || "");
   }
 
   function clearDeck() {
     auto.current = "";
+    setRilevato(null);
     D("");
   }
 
-  function scegliBracket(n: 2 | 3 | 4 | 5) {
+  function scegliBracket(n: Fascia) {
     setBracket(n);
     N(BRACKET_PRESET[n].cambi);
     B(BRACKET_PRESET[n].budget);
@@ -364,6 +399,12 @@ export default function Home() {
                   ? t.preconEmpty(precons[pick]?.name || precons[0].name)
                   : t.preconAvailable(precons[0].name)}
             </p>
+            {rilevato && deck === auto.current && (
+              <p style={{ margin: "6px 0 0", fontWeight: 600 }}>
+                Fascia rilevata dal precon: Bracket {rilevato} ·{" "}
+                {BRACKET_PRESET[rilevato].nome}
+              </p>
+            )}
             <div className="precon-actions">
               {precons.length > 1 && (
                 <select
