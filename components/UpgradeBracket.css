@@ -1,0 +1,12 @@
+.ub { margin: 2rem 0; }
+.ub-tabs { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.ub-tab { padding: .5rem 1rem; border: 1px solid #ccc; border-radius: 8px; background: #fff; cursor: pointer; }
+.ub-attivo { background: #111; color: #fff; border-color: #111; }
+.ub-riepilogo { display: flex; gap: 1rem; flex-wrap: wrap; padding: .75rem; background: #f5f5f5; border-radius: 8px; margin-bottom: 1rem; }
+.ub-regole { margin-bottom: 1rem; }
+.ub-regole ul { margin: .5rem 0 0 1rem; }
+.ub-contatori { display: flex; gap: 1rem; flex-wrap: wrap; font-size: .9rem; margin-bottom: 1.5rem; }
+.ub-colonne { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; }
+.ub-colonne ul { list-style: none; padding: 0; }
+.ub-colonne li { padding: .35rem 0; border-bottom: 1px solid #eee; }
+@media (max-width: 700px) { .ub-colonne { grid-template-columns: 1fr; } }
