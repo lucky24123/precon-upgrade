@@ -22,12 +22,16 @@ const ua = {
   "User-Agent": "PreconUpgradeResearch/1.0 (Commander deck helper)",
 };
 
+const frontName = (s: any) => String(s || "").split("//")[0].trim();
+
 const normalize = (s: any) =>
-  String(s || "")
+  frontName(s)
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .trim();
+
+const bracketOf = (n: string) => classificaCarta(frontName(n));
 
 const slug = (s: string) =>
   normalize(s)
@@ -61,7 +65,9 @@ async function collection(names: string[]) {
       method: "POST",
       headers: ua,
       body: JSON.stringify({
-        identifiers: names.slice(i, i + 75).map((name) => ({ name })),
+        identifiers: names
+          .slice(i, i + 75)
+          .map((name) => ({ name: frontName(name) })),
       }),
       cache: "no-store",
     });
@@ -193,7 +199,7 @@ export async function POST(req: Request) {
       );
 
     const contaFlag = (flag: "cartaDecisiva" | "manaVeloce" | "turnoExtra") =>
-      senzaComandante().filter((c) => classificaCarta(c.name)[flag]).length;
+      senzaComandante().filter((c) => bracketOf(c.name)[flag]).length;
 
     const sfoltisci = (
       flag: "cartaDecisiva" | "manaVeloce" | "turnoExtra",
@@ -202,7 +208,7 @@ export async function POST(req: Request) {
       if (!Number.isFinite(limite)) return;
       while (contaFlag(flag) > limite) {
         const peggiore = senzaComandante()
-          .filter((c) => classificaCarta(c.name)[flag])
+          .filter((c) => bracketOf(c.name)[flag])
           .sort(
             (a, b) =>
               (stats.get(normalize(a.name))?.score ?? 0) -
@@ -340,7 +346,7 @@ export async function POST(req: Request) {
 
     const iniziali = { gc: 0, fast: 0, extra: 0 };
     for (const c of senzaComandante()) {
-      const f = classificaCarta(c.name);
+      const f = bracketOf(c.name);
       if (f.cartaDecisiva) iniziali.gc++;
       if (f.manaVeloce) iniziali.fast++;
       if (f.turnoExtra) iniziali.extra++;
@@ -349,7 +355,7 @@ export async function POST(req: Request) {
 
     const candsOk: Cand[] = [];
     for (const c of cands) {
-      const f = classificaCarta(c.card.name);
+      const f = bracketOf(c.card.name);
       if (f.comboDueCarte && !rules.combos) continue;
       if (f.negaTerre && !rules.landDenial) continue;
       const sogliaSinergia = bracketNum === 5 ? -0.05 : 0;
@@ -563,7 +569,7 @@ export async function POST(req: Request) {
         combo = false,
         nega = false;
       for (const n of nomi) {
-        const f = classificaCarta(n);
+        const f = bracketOf(n);
         if (f.cartaDecisiva) gc++;
         if (f.manaVeloce) fast++;
         if (f.turnoExtra) turni++;
@@ -595,7 +601,7 @@ export async function POST(req: Request) {
       const rinforzi = cands
         .filter(
           (c) =>
-            classificaCarta(c.card.name).cartaDecisiva &&
+            bracketOf(c.card.name).cartaDecisiva &&
             !presenti.has(normalize(c.card.name)),
         )
         .sort((a, b) => b.stat.score - a.stat.score);
