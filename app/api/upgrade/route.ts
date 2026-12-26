@@ -44,7 +44,10 @@ function parseDeck(text: string) {
     .filter(Boolean)
     .flatMap((line) => {
       const m = line.match(/^(\d+)\s*[xX]?\s+(.+)$/);
-      const name = (m ? m[2] : line).trim();
+      const name = (m ? m[2] : line)
+        .replace(/\s*\([A-Z0-9]{2,6}\)\s*\d*$/i, "")
+        .replace(/\s*\*[A-Z]\*\s*$/i, "")
+        .trim();
       if (!m && headersRe.test(name)) return [];
       return [{ name, quantity: m ? Number(m[1]) : 1 }];
     });
@@ -276,9 +279,11 @@ export async function POST(req: Request) {
       .sort((a, b) => b.score - a.score)
       .slice(
         0,
-        cap !== null && cap >= 15000
-          ? Math.max(600, max * 12)
-          : Math.max(180, max * 3),
+        bracketNum === 5
+          ? 2000
+          : cap !== null && cap >= 15000
+            ? Math.max(600, max * 12)
+            : Math.max(180, max * 3),
       );
 
     const verified = await collection(possible.map((x) => x.name));
@@ -347,7 +352,12 @@ export async function POST(req: Request) {
       const f = classificaCarta(c.card.name);
       if (f.comboDueCarte && !rules.combos) continue;
       if (f.negaTerre && !rules.landDenial) continue;
-      if (c.stat.synergy < 0 && !staples.has(normalize(c.card.name))) continue;
+      const sogliaSinergia = bracketNum === 5 ? -0.05 : 0;
+      if (
+        c.stat.synergy < sogliaSinergia &&
+        !staples.has(normalize(c.card.name))
+      )
+        continue;
       if (f.turnoExtra && usati.extra >= rules.extraTurns) continue;
       if (f.cartaDecisiva && usati.gc >= rules.gameChangers) continue;
       if (f.manaVeloce && usati.fast >= rules.fastMana) continue;
@@ -598,6 +608,34 @@ export async function POST(req: Request) {
     const totalPriceEUR = spent / 100;
     const priceComplete = swaps.every((s) => s.priceEUR !== null);
 
+    const nomiFinali = [
+      ...deckCards
+        .filter((c) => !picks.some((p) => cuts[p.cutIndex].name === c.name))
+        .map((c) => c.name),
+      ...picks.map((p) => p.c.card.name),
+    ];
+    let fgc = 0,
+      ffast = 0,
+      fextra = 0,
+      fcombo = false,
+      fnega = false;
+    for (const n of nomiFinali) {
+      const f = classificaCarta(n);
+      if (f.cartaDecisiva) fgc++;
+      if (f.manaVeloce) ffast++;
+      if (f.turnoExtra) fextra++;
+      if (f.comboDueCarte) fcombo = true;
+      if (f.negaTerre) fnega = true;
+    }
+    const bracketFinale: 2 | 3 | 4 | 5 =
+      fnega || fgc > 3 || fextra > 2
+        ? 5
+        : fcombo || fgc === 3
+          ? 4
+          : fgc > 0 || ffast > 0
+            ? 3
+            : 2;
+
     const selectionNotice = [
       obbligati.length
         ? `Per rispettare il bracket ${bracketNum} ho messo tra i tagli ${obbligati.length} carte che sforavano i limiti: ${obbligati.map((c) => c.name).join(", ")}.`
@@ -607,6 +645,12 @@ export async function POST(req: Request) {
         : "",
       swaps.length < max
         ? `Trovati ${swaps.length} cambi su ${max} richiesti nei limiti di budget, regole del bracket e dati disponibili.`
+        : "",
+      bracketNum === 5 && bracketFinale < 5
+        ? `Hai chiesto il Bracket 5, ma il mazzo dopo questi cambi resta Bracket ${bracketFinale}: per salire servono almeno 4 Carte Decisive, oppure land denial, oppure più di due turni extra.`
+        : "",
+      bracketNum !== 5 && bracketFinale > bracketNum
+        ? `Attenzione: il mazzo dopo questi cambi risulta Bracket ${bracketFinale}, più alto di quello richiesto.`
         : "",
       cap !== null && spent < cap * 0.8
         ? `Speso ${(spent / 100).toFixed(2)} € su ${(cap / 100).toFixed(2)} €: per questo comandante non ci sono abbastanza carte utili più care che migliorino il mazzo.`
@@ -632,6 +676,14 @@ export async function POST(req: Request) {
           combo: rules.combos,
           negaTerre: rules.landDenial,
         },
+      },
+      bracketFinale: {
+        numero: bracketFinale,
+        carteDecisive: fgc,
+        manaVeloce: ffast,
+        turniExtra: fextra,
+        combo: fcombo,
+        negaTerre: fnega,
       },
       contatori: {
         decisive: `${usati.gc}/${rules.gameChangers === Infinity ? "∞" : rules.gameChangers}`,
