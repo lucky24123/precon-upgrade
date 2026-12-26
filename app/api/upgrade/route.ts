@@ -220,7 +220,7 @@ export async function POST(req: Request) {
       .slice(
         0,
         cap !== null && cap >= 15000
-          ? Math.max(300, max * 4)
+          ? Math.max(600, max * 12)
           : Math.max(180, max * 3),
       );
     const verified = await collection(possible.map((x) => x.name));
@@ -277,10 +277,8 @@ export async function POST(req: Request) {
       if (f.comboDueCarte && !rules.combos) continue;
       if (f.negaTerre && !rules.landDenial) continue;
       if (f.turnoExtra && usati.extra >= rules.extraTurns) continue;
-      if (f.cartaDecisiva) {
-        if (usati.gc >= rules.gameChangers) continue;
-        if (f.manaVeloce && usati.fast >= rules.fastMana) continue;
-      }
+      if (f.cartaDecisiva && usati.gc >= rules.gameChangers) continue;
+      if (f.manaVeloce && usati.fast >= rules.fastMana) continue;
       if (f.cartaDecisiva) usati.gc++;
       if (f.manaVeloce) usati.fast++;
       if (f.turnoExtra) usati.extra++;
