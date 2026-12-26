@@ -4,6 +4,7 @@ import AuthButton from "../../components/AuthButton";
 import InstagramLink from "../../components/InstagramLink";
 import SaveDeck, { type SavedCard } from "../../components/SaveDeck";
 import { useLang, LangSwitch } from "../../lib/i18n";
+
 type Swap = {
   addImage: string | null;
   cutImage: string | null;
@@ -59,6 +60,7 @@ type Result = {
   bracket?: BracketInfo;
   contatori?: Contatori;
 };
+
 const BRACKET_PRESET: Record<
   2 | 3 | 4 | 5,
   { nome: string; cambi: number; budget: string }
@@ -68,6 +70,7 @@ const BRACKET_PRESET: Record<
   4: { nome: "High-Power", cambi: 20, budget: "200" },
   5: { nome: "Unlimited", cambi: 25, budget: "" },
 };
+
 function CardPicture({ src, name }: { src: string | null; name: string }) {
   const { t } = useLang();
   const [failed, F] = useState(false);
@@ -94,6 +97,7 @@ function CardPicture({ src, name }: { src: string | null; name: string }) {
     </a>
   );
 }
+
 type Precon = {
   name: string;
   set: string;
@@ -101,7 +105,101 @@ type Precon = {
   commanders: string[];
   list: string;
 };
+
 const pct = (v: number) => `${v >= 0 ? "+" : ""}${Math.round(v * 100)}%`;
+
+const euro = (v: number | null | undefined) =>
+  v && v > 0 ? `${v.toFixed(2)} €` : null;
+
+function Riepilogo({ result }: { result: Result }) {
+  const prezzo = euro(result.totalPriceEUR);
+  const budget = result.input.budget.trim();
+
+  const voci = [
+    {
+      label: "Budget",
+      value: budget ? `${budget} €` : "—",
+      muted: !budget,
+    },
+    {
+      label: "Cambi",
+      value: String(result.swaps.length),
+      muted: result.swaps.length === 0,
+    },
+    {
+      label: "Bracket",
+      value: result.bracket
+        ? `${result.bracket.numero} · ${result.bracket.nome}`
+        : "—",
+      muted: !result.bracket,
+    },
+    {
+      label: "Costo stimato",
+      value: prezzo ?? (result.priceComplete ? "non disponibile" : "prezzi parziali"),
+      muted: !prezzo,
+    },
+  ];
+
+  return (
+    <>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))",
+          gap: 12,
+          background: "#0f0f10",
+          border: "1px solid #2a2a2e",
+          borderRadius: 12,
+          padding: 16,
+          marginBottom: 16,
+        }}
+      >
+        {voci.map((item) => (
+          <div key={item.label}>
+            <div
+              style={{
+                fontSize: ".7rem",
+                fontWeight: 700,
+                letterSpacing: ".06em",
+                textTransform: "uppercase",
+                color: "#9ca3af",
+              }}
+            >
+              {item.label}
+            </div>
+            <div
+              style={{
+                marginTop: 4,
+                fontSize: "1.25rem",
+                fontWeight: 700,
+                color: item.muted ? "#6b7280" : "#ffffff",
+              }}
+            >
+              {item.value}
+            </div>
+          </div>
+        ))}
+      </div>
+      {result.contatori && (
+        <div
+          style={{
+            display: "flex",
+            gap: 16,
+            flexWrap: "wrap",
+            fontSize: ".9rem",
+            marginBottom: 16,
+            color: "#d1d5db",
+          }}
+        >
+          <span>Carte Decisive: {result.contatori.decisive}</span>
+          <span>Mana veloce: {result.contatori.manaVeloce}</span>
+          <span>Turni extra: {result.contatori.turniExtra}</span>
+        </div>
+      )}
+    </>
+  );
+}
+
 export default function Home() {
   const { t, lang } = useLang();
   const [commander, C] = useState("");
@@ -116,6 +214,7 @@ export default function Home() {
   const [pick, K] = useState(0);
   const [names, NM] = useState<string[]>([]);
   const auto = useRef("");
+
   useEffect(() => {
     fetch("/api/precon?list=1")
       .then((r) => (r.ok ? r.json() : null))
@@ -124,6 +223,7 @@ export default function Home() {
       })
       .catch(() => {});
   }, []);
+
   useEffect(() => {
     const q = commander.trim();
     if (q.length < 3) {
@@ -155,21 +255,25 @@ export default function Home() {
     }, 400);
     return () => clearTimeout(id);
   }, [commander]);
+
   function usePrecon(i: number) {
     K(i);
     const l = precons[i]?.list || "";
     auto.current = l;
     D(l);
   }
+
   function clearDeck() {
     auto.current = "";
     D("");
   }
+
   function scegliBracket(n: 2 | 3 | 4 | 5) {
     setBracket(n);
     N(BRACKET_PRESET[n].cambi);
     B(BRACKET_PRESET[n].budget);
   }
+
   async function run() {
     U(true);
     M(t.loadingUpgrade);
@@ -190,6 +294,7 @@ export default function Home() {
       U(false);
     }
   }
+
   return (
     <main className="shell">
       <header>
@@ -207,12 +312,14 @@ export default function Home() {
           <InstagramLink />
         </div>
       </header>
+
       <nav className="links" aria-label={t.navAria}>
         <a href="/migliora">{t.navUpgrade}</a>
         <a href="/crea-mazzo">{t.navBuild}</a>
         <a href="/ban">{t.navBan}</a>
         <a href="/guida/come-funziona">{t.navGuide}</a>
       </nav>
+
       <section className="hero">
         <label>{t.heroLabel}</label>
         <h1>
@@ -222,6 +329,7 @@ export default function Home() {
         </h1>
         <p>{t.heroText}</p>
       </section>
+
       <section className="panel">
         <label>{t.commander}</label>
         <input
@@ -236,6 +344,7 @@ export default function Home() {
             <option key={n} value={n} />
           ))}
         </datalist>
+
         {precons.length > 0 && (
           <div className="notice precon-found">
             <p style={{ margin: 0 }}>
@@ -276,6 +385,7 @@ export default function Home() {
             </div>
           </div>
         )}
+
         <label>
           {t.deckLabel} <small>{t.deckHint}</small>
         </label>
@@ -317,11 +427,13 @@ export default function Home() {
           <div>
             <label>{t.maxSwaps}</label>
             <select value={count} onChange={(e) => N(Number(e.target.value))}>
-              {[3, 5, 8, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100].map((n) => (
-                <option key={n} value={n}>
-                  {n} {t.upgrades}
-                </option>
-              ))}
+              {[3, 5, 8, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100].map(
+                (n) => (
+                  <option key={n} value={n}>
+                    {n} {t.upgrades}
+                  </option>
+                ),
+              )}
             </select>
           </div>
           <div>
@@ -333,6 +445,7 @@ export default function Home() {
             />
           </div>
         </div>
+
         <button
           disabled={busy || !commander.trim() || !deck.trim()}
           onClick={run}
@@ -342,14 +455,27 @@ export default function Home() {
         {msg && <p className="notice">{msg}</p>}
         <p className="fine">{t.upgradeFine}</p>
       </section>
+
       {result && (
         <>
           <section className="panel">
-            <SaveDeck key={JSON.stringify(result.input)} payload={{
-              title: `${result.commander} · upgrade`, commander: result.commander, origin: "upgrade",
-              budget_cents: result.input.budget.trim() ? Math.round(Number(result.input.budget.replace(",", ".")) * 100) : null,
-              cards: result.cards, input: result.input, result,
-            }} />
+            <SaveDeck
+              key={JSON.stringify(result.input)}
+              payload={{
+                title: `${result.commander} · upgrade`,
+                commander: result.commander,
+                origin: "upgrade",
+                budget_cents: result.input.budget.trim()
+                  ? Math.round(
+                      Number(result.input.budget.replace(",", ".")) * 100,
+                    )
+                  : null,
+                cards: result.cards,
+                input: result.input,
+                result,
+              }}
+            />
+
             <div className="top">
               <div>
                 <label>{t.done}</label>
@@ -362,46 +488,22 @@ export default function Home() {
               </div>
               <small>{t.recognized(result.deckCount, result.total)}</small>
             </div>
-            {result.bracket && (
-              <div
-                style={{
-                  padding: 12,
-                  background: "#f5f5f5",
-                  borderRadius: 8,
-                  marginBottom: 16,
-                  display: "flex",
-                  gap: 16,
-                  flexWrap: "wrap",
-                  fontSize: ".9rem",
-                }}
-              >
-                <strong>
-                  Bracket {result.bracket.numero} · {result.bracket.nome}
-                </strong>
-                {result.contatori && (
-                  <>
-                    <span>Carte Decisive: {result.contatori.decisive}</span>
-                    <span>Mana veloce: {result.contatori.manaVeloce}</span>
-                    <span>Turni extra: {result.contatori.turniExtra}</span>
-                  </>
-                )}
-              </div>
-            )}
+
+            <Riepilogo result={result} />
+
             {result.missing.length > 0 && (
               <p className="notice">
                 {t.notRecognized(result.missing.join(", "))}
               </p>
             )}
+
             <h3>{t.possibleSwaps}</h3>
-            <p>
-              {t.swapsCount(result.swaps.length)} ·{" "}
-              {result.priceComplete ? t.estTotal : t.knownSubtotal}:{" "}
-              {result.totalPriceEUR.toFixed(2)} €
-            </p>
+            <p>{t.swapsCount(result.swaps.length)}</p>
             {result.selectionNotice && (
               <p className="notice">{result.selectionNotice}</p>
             )}
             <p className="fine">{t.swapFine}</p>
+
             {result.swaps.map((s, i) => (
               <article className="swap" key={i}>
                 <div
@@ -457,8 +559,10 @@ export default function Home() {
                 </small>
               </article>
             ))}
+
             <p className="notice">{result.warning}</p>
           </section>
+
           <section className="panel">
             <h2>{t.compareSites}</h2>
             <div className="links">
@@ -471,6 +575,7 @@ export default function Home() {
           </section>
         </>
       )}
+
       <footer>
         <p>{t.homeFooter1}</p>
         <p>Impact-Site-Verification: 168e23d6-e6b9-455a-9c91-4d8c3bec6e4f</p>
