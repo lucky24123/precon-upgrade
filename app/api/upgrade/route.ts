@@ -142,9 +142,9 @@ export async function POST(req: Request) {
     const deckSet = new Set(deckCards.map((c) => normalize(c.name)));
     const identity = commanderCard.color_identity || [];
 
-    const bracketNum = [2, 3, 4, 5].includes(Number(bracket))
-      ? Number(bracket)
-      : 3;
+    const bn = Number(bracket);
+    const bracketNum: 2 | 3 | 4 | 5 =
+      bn === 2 || bn === 3 || bn === 4 || bn === 5 ? bn : 3;
     const rules = BRACKET_RULES[bracketNum];
 
     const max = Math.min(
