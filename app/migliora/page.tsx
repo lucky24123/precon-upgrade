@@ -18,9 +18,33 @@ type Swap = {
   reason: string;
 };
 type Link = { name: string; url: string };
+type BracketInfo = {
+  numero: number;
+  nome: string;
+  budget: number | null;
+  cambi: number;
+  regole: {
+    carteDecisive: number | null;
+    manaVeloce: number | null;
+    turniExtra: number | null;
+    combo: boolean;
+    negaTerre: boolean;
+  };
+};
+type Contatori = {
+  decisive: string;
+  manaVeloce: string;
+  turniExtra: string;
+};
 type Result = {
   cards: SavedCard[];
-  input: { deck: string; commander: string; budget: string; count: number };
+  input: {
+    deck: string;
+    commander: string;
+    budget: string;
+    count: number;
+    bracket?: number;
+  };
   commanderImage: string | null;
   totalPriceEUR: number;
   priceComplete: boolean;
@@ -32,6 +56,17 @@ type Result = {
   swaps: Swap[];
   links: Link[];
   warning: string;
+  bracket?: BracketInfo;
+  contatori?: Contatori;
+};
+const BRACKET_PRESET: Record<
+  2 | 3 | 4 | 5,
+  { nome: string; cambi: number; budget: string }
+> = {
+  2: { nome: "Battlecruiser", cambi: 10, budget: "30" },
+  3: { nome: "Clash", cambi: 15, budget: "80" },
+  4: { nome: "High-Power", cambi: 20, budget: "200" },
+  5: { nome: "Unlimited", cambi: 25, budget: "" },
 };
 function CardPicture({ src, name }: { src: string | null; name: string }) {
   const { t } = useLang();
@@ -73,6 +108,7 @@ export default function Home() {
   const [deck, D] = useState("");
   const [budget, B] = useState("");
   const [count, N] = useState(5);
+  const [bracket, setBracket] = useState<2 | 3 | 4 | 5>(3);
   const [busy, U] = useState(false);
   const [msg, M] = useState("");
   const [result, R] = useState<Result | null>(null);
@@ -129,6 +165,11 @@ export default function Home() {
     auto.current = "";
     D("");
   }
+  function scegliBracket(n: 2 | 3 | 4 | 5) {
+    setBracket(n);
+    N(BRACKET_PRESET[n].cambi);
+    B(BRACKET_PRESET[n].budget);
+  }
   async function run() {
     U(true);
     M(t.loadingUpgrade);
@@ -137,7 +178,7 @@ export default function Home() {
       const r = await fetch("/api/upgrade", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-lang": lang },
-        body: JSON.stringify({ commander, deck, budget, count }),
+        body: JSON.stringify({ commander, deck, budget, count, bracket }),
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || t.compareFailed);
@@ -243,6 +284,35 @@ export default function Home() {
           onChange={(e) => D(e.target.value)}
           placeholder={"1 Sol Ring\n1 Arcane Signet\n1 Command Tower"}
         />
+
+        <div style={{ margin: "18px 0" }}>
+          <label>Fascia di potenza</label>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {([2, 3, 4, 5] as const).map((n) => (
+              <button
+                key={n}
+                type="button"
+                onClick={() => scegliBracket(n)}
+                style={{
+                  padding: "8px 14px",
+                  borderRadius: 8,
+                  cursor: "pointer",
+                  border: "1px solid #ccc",
+                  background: bracket === n ? "#111" : "#fff",
+                  color: bracket === n ? "#fff" : "#111",
+                }}
+              >
+                {n} · {BRACKET_PRESET[n].nome}
+              </button>
+            ))}
+          </div>
+          <p style={{ margin: "8px 0 0", fontSize: ".85rem", opacity: 0.8 }}>
+            {bracket === 5
+              ? "Bracket 5: nessun limite di budget, tutte le carte ammesse."
+              : `Bracket ${bracket}: budget ${BRACKET_PRESET[bracket].budget} € e ${BRACKET_PRESET[bracket].cambi} cambi consigliati.`}
+          </p>
+        </div>
+
         <div className="row">
           <div>
             <label>{t.maxSwaps}</label>
@@ -292,6 +362,31 @@ export default function Home() {
               </div>
               <small>{t.recognized(result.deckCount, result.total)}</small>
             </div>
+            {result.bracket && (
+              <div
+                style={{
+                  padding: 12,
+                  background: "#f5f5f5",
+                  borderRadius: 8,
+                  marginBottom: 16,
+                  display: "flex",
+                  gap: 16,
+                  flexWrap: "wrap",
+                  fontSize: ".9rem",
+                }}
+              >
+                <strong>
+                  Bracket {result.bracket.numero} · {result.bracket.nome}
+                </strong>
+                {result.contatori && (
+                  <>
+                    <span>Carte Decisive: {result.contatori.decisive}</span>
+                    <span>Mana veloce: {result.contatori.manaVeloce}</span>
+                    <span>Turni extra: {result.contatori.turniExtra}</span>
+                  </>
+                )}
+              </div>
+            )}
             {result.missing.length > 0 && (
               <p className="notice">
                 {t.notRecognized(result.missing.join(", "))}
