@@ -12,6 +12,7 @@ import {
   type Stat,
   type Role,
 } from "../../../lib/cards";
+import { BRACKET_RULES, classificaCarta } from "../../../lib/bracketFilter";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 const ua = {
@@ -65,7 +66,13 @@ export async function POST(req: Request) {
   const out = (d: any, init?: ResponseInit) =>
     NextResponse.json(localize(d, req.headers.get("x-lang") === "en"), init);
   try {
-    const { deck, commander, budget = "", count = 5 } = await req.json();
+    const {
+      deck,
+      commander,
+      budget = "",
+      count = 5,
+      bracket = 3,
+    } = await req.json();
     if (!commander?.trim() || !deck?.trim())
       return out(
         { error: "Inserisci il comandante e la lista del precon." },
@@ -134,14 +141,26 @@ export async function POST(req: Request) {
       );
     const deckSet = new Set(deckCards.map((c) => normalize(c.name)));
     const identity = commanderCard.color_identity || [];
-    const max = Math.min(100, Math.max(1, Math.floor(Number(count) || 5)));
+
+    const bracketNum = [2, 3, 4, 5].includes(Number(bracket))
+      ? Number(bracket)
+      : 3;
+    const rules = BRACKET_RULES[bracketNum];
+
+    const max = Math.min(
+      100,
+      Math.max(1, Math.floor(Number(count) || rules.swaps)),
+    );
     const raw = String(budget ?? "").trim();
     const limit = raw
       ? Number(raw.replace(/€/g, "").replace(/\s/g, "").replace(",", "."))
       : null;
     if (limit !== null && (!Number.isFinite(limit) || limit < 0))
       return out({ error: "Budget non valido." }, { status: 400 });
-    const cap = limit === null ? null : Math.floor(limit * 100);
+
+    let cap = limit === null ? null : Math.floor(limit * 100);
+    if (cap === null && rules.budget !== Infinity) cap = rules.budget * 100;
+
     const group = (c: any) =>
       [
         "Land",
@@ -160,7 +179,6 @@ export async function POST(req: Request) {
       c?.card_faces?.find((f: any) => f.image_uris?.normal)?.image_uris
         ?.normal ||
       null;
-    // con budget alto aggiunge anche le carte costose più giocate in Commander in generale (classifica EDHREC di Scryfall)
     const staples = new Set<string>();
     let minStaple = 0;
     if (cap !== null && cap >= 15000) {
@@ -199,7 +217,12 @@ export async function POST(req: Request) {
     const possible = [...stats.values()]
       .filter((s) => !deckSet.has(normalize(s.name)))
       .sort((a, b) => b.score - a.score)
-      .slice(0, cap !== null && cap >= 15000 ? Math.max(300, max * 4) : Math.max(180, max * 3));
+      .slice(
+        0,
+        cap !== null && cap >= 15000
+          ? Math.max(300, max * 4)
+          : Math.max(180, max * 3),
+      );
     const verified = await collection(possible.map((x) => x.name));
     const byName = new Map(verified.cards.map((c) => [normalize(c.name), c]));
     const cheap = await cheapestPrices(verified.cards.map((c) => c.name));
@@ -246,7 +269,24 @@ export async function POST(req: Request) {
       }
       cands.push({ card, stat, cents, role: role(card) });
     }
-    // carte del mazzo che si possono togliere: punteggio EDHREC (0 se il comandante non le gioca quasi mai)
+
+    const usati = { gc: 0, fast: 0, extra: 0 };
+    const candsOk: Cand[] = [];
+    for (const c of cands) {
+      const f = classificaCarta(c.card.name);
+      if (f.comboDueCarte && !rules.combos) continue;
+      if (f.negaTerre && !rules.landDenial) continue;
+      if (f.turnoExtra && usati.extra >= rules.extraTurns) continue;
+      if (f.cartaDecisiva) {
+        if (usati.gc >= rules.gameChangers) continue;
+        if (f.manaVeloce && usati.fast >= rules.fastMana) continue;
+      }
+      if (f.cartaDecisiva) usati.gc++;
+      if (f.manaVeloce) usati.fast++;
+      if (f.turnoExtra) usati.extra++;
+      candsOk.push(c);
+    }
+
     const cuts = deckCards
       .filter((c) => normalize(c.name) !== normalize(commanderCard.name))
       .flatMap((c) =>
@@ -270,7 +310,6 @@ export async function POST(req: Request) {
     const MARGIN = 0.08;
     const mv = (x: any) =>
       Number.isFinite(Number(x?.cmc)) ? Number(x.cmc) : 0;
-    // sceglie il taglio: stessa funzione, poi stesso tipo; le terre si scambiano solo con terre; preferisce le terre base per le terre non base
     function pair(c: Cand, taken: Set<number>) {
       const ok = (x: any, i: number) =>
         !taken.has(i) && x.score + MARGIN <= c.stat.score;
@@ -290,7 +329,6 @@ export async function POST(req: Request) {
         ({ x }) => c.role !== "land" && x.role === "synergy" && x.score <= 0.05,
       );
       const mvA = mv(c.card);
-      // costo di mana: preferisce togliere carte che costano di più (es. creatura da 6 → creatura da 3 con la stessa funzione)
       const weight = (x: any) =>
         x.score +
         (group(x.card) === group(c.card) ? 0 : 0.06) -
@@ -324,13 +362,12 @@ export async function POST(req: Request) {
       return res;
     }
     const cost = (l: Pick[]) => l.reduce((n, p) => n + (p.c.cents ?? 0), 0);
-    const byScore = [...cands].sort((a, b) => b.stat.score - a.stat.score);
+    const byScore = [...candsOk].sort((a, b) => b.stat.score - a.stat.score);
     let picks: Pick[] = [];
     let extra = 0;
     if (cap === null) {
       picks = build(byScore).slice(0, max);
     } else {
-      // 1) i migliori cambi che stanno nel budget
       const taken = new Set<number>();
       let spent = 0;
       for (const c of byScore) {
@@ -343,7 +380,6 @@ export async function POST(req: Request) {
         spent += c.cents ?? 0;
       }
       const target = Math.floor(cap * 0.8);
-      // 2) se resta budget: sostituisce i cambi meno costosi con carte migliori o comunque più forti e più care, finché si arriva almeno all'80%
       for (let guard = 0; guard < 200 && spent < target; guard++) {
         let best: { k: number; c: Cand; p: any; delta: number } | null = null;
         for (let k = 0; k < picks.length; k++) {
@@ -374,8 +410,7 @@ export async function POST(req: Request) {
         picks[best.k] = { c: best.c, cutIndex: best.p.i, how: best.p.how };
         spent += best.delta;
       }
-      // 3) se non basta ancora: aggiunge cambi in più (fino a 30), dai più forti
-      while (spent < target && picks.length < 30) {
+      while (spent < target && picks.length < Math.min(30, rules.swaps)) {
         const taken2 = new Set(picks.map((x) => x.cutIndex));
         const next = byScore
           .filter(
@@ -444,7 +479,7 @@ export async function POST(req: Request) {
         ? `Per usare il budget ho aggiunto ${extra} cambi oltre ai ${max} richiesti.`
         : "",
       swaps.length < max
-        ? `Trovati ${swaps.length} cambi su ${max} richiesti nei limiti di budget e dati disponibili.`
+        ? `Trovati ${swaps.length} cambi su ${max} richiesti nei limiti di budget, regole del bracket e dati disponibili.`
         : "",
       cap !== null && spent < cap * 0.8
         ? `Speso ${(spent / 100).toFixed(2)} € su ${(cap / 100).toFixed(2)} €: per questo comandante non ci sono abbastanza carte utili più care che migliorino il mazzo.`
@@ -455,6 +490,24 @@ export async function POST(req: Request) {
     const siteSlug = slug(commanderCard.name);
     return out({
       commander: commanderCard.name,
+      bracket: {
+        numero: bracketNum,
+        nome: rules.nome,
+        budget: rules.budget === Infinity ? null : rules.budget,
+        cambi: rules.swaps,
+        regole: {
+          carteDecisive: rules.gameChangers === Infinity ? null : rules.gameChangers,
+          manaVeloce: rules.fastMana === Infinity ? null : rules.fastMana,
+          turniExtra: rules.extraTurns === Infinity ? null : rules.extraTurns,
+          combo: rules.combos,
+          negaTerre: rules.landDenial,
+        },
+      },
+      contatori: {
+        decisive: `${usati.gc}/${rules.gameChangers === Infinity ? "∞" : rules.gameChangers}`,
+        manaVeloce: `${usati.fast}/${rules.fastMana === Infinity ? "∞" : rules.fastMana}`,
+        turniExtra: `${usati.extra}/${rules.extraTurns === Infinity ? "∞" : rules.extraTurns}`,
+      },
       cards: [...deckCards, ...(
         deckCards.some(c => normalize(c.name) === normalize(commanderCard.name)) ? [] :
         [{ ...commanderCard, quantity: 1 }]
@@ -463,7 +516,7 @@ export async function POST(req: Request) {
         is_commander: normalize(c.name) === normalize(commanderCard.name),
         price_cents: c.prices?.eur == null ? null : Math.round(Number(c.prices.eur) * 100),
       })),
-      input: { deck, commander, budget, count },
+      input: { deck, commander, budget, count, bracket: bracketNum },
       deckCount: deckCards.length,
       total: deckCards.reduce((n, c) => n + c.quantity, 0),
       missing: base.missing
